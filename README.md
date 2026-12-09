@@ -7,6 +7,8 @@ streams an answer that cites them, and refuses when the answer isn't in your fil
 Built to be measured: an evaluation suite scores retrieval and answer quality on a
 fictional corpus, and every question logs its latency, tokens and cost.
 
+**Live demo:** https://lumen-gcjg.onrender.com (free tier: the first load after a quiet period can take about a minute while the server wakes up)
+
 **Stack:** Python · FastAPI · PostgreSQL + pgvector · React · TypeScript · Docker. Works
 with any OpenAI-compatible model API (configured for Google Gemini by default).
 
