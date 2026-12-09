@@ -1,0 +1,11 @@
+.env
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+node_modules/
+dist/
+backend/evals/results/*.json
+!backend/evals/results/.gitkeep
+.DS_Store

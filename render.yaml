@@ -1,0 +1,31 @@
+# Render Blueprint for the web service.
+# Render allows one free Postgres per workspace, so the database is external: a free
+# Neon (https://neon.tech) Postgres works and supports pgvector. Paste its connection
+# string into DATABASE_URL when Render asks.
+services:
+  - type: web
+    name: lumen
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: JWT_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
+      - key: LLM_API_KEY
+        sync: false
+      - key: LLM_BASE_URL
+        value: https://generativelanguage.googleapis.com/v1beta/openai
+      - key: LLM_MODEL
+        value: gemini-2.5-flash
+      - key: EMBEDDING_MODEL
+        value: gemini-embedding-001
+      - key: EMBEDDING_DIM
+        value: "768"
+      - key: DAILY_QUESTIONS_PER_USER
+        value: "30"
+      - key: DAILY_QUESTIONS_GLOBAL
+        value: "300"
