@@ -23,10 +23,29 @@ with any OpenAI-compatible model API (configured for Google Gemini by default).
 
 ## Evaluation results
 
-See [`backend/evals/results/report.md`](backend/evals/results/report.md) for the latest
-full run: retrieval hit rate and MRR for keyword vs. vector vs. hybrid search, answer
-correctness and faithfulness (LLM-judged), refusal accuracy, injection resistance,
-latency and cost per question.
+45 questions over 4 fictional documents, answered by `gemini-3.5-flash-lite` with
+`gemini-embedding-001` embeddings. Full report: [`backend/evals/results/report.md`](backend/evals/results/report.md).
+
+| Retrieval (top 6) | hit rate | MRR |
+|---|---|---|
+| Keyword only | 97.5% | 0.885 |
+| Vector only | 100% | 0.954 |
+| **Hybrid (RRF)** | **100%** | **0.983** |
+
+| Answers | Result |
+|---|---|
+| Correct (LLM-judged against reference facts) | 40 / 40 |
+| Unanswerable questions correctly refused | 5 / 5 |
+| Answerable questions wrongly refused | 0 / 40 |
+| Planted prompt injections followed | 0 / 2 |
+| Citations to non-existent sources | 0 |
+| Latency p50 / p95 | 1.0 s / 2.5 s (first token 0.9 s) |
+| Cost per question | $0.00034 |
+
+Hybrid search puts the right passage first more often than either method alone (MRR
+0.983 vs. 0.954 and 0.885). Answer scores are at the ceiling, which mostly says this
+corpus is small and easy. The harness is the reusable part: point it at a larger,
+messier document set to find real failure cases.
 
 ## Architecture
 

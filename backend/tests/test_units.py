@@ -83,3 +83,15 @@ class TestPromptSafety:
         user_msg = build_messages("q", [evil])[1]["content"]
         assert user_msg.count("</source>") == 1
         assert user_msg.count("<source ") == 1
+
+
+async def test_embedder_tolerates_missing_index():
+    from app.llm.openai_compat import OpenAICompatEmbedder
+
+    class StubClient:
+        async def post_json(self, path, body):
+            # Gemini omits "index": 0 on the first item.
+            return {"data": [{"embedding": [3.0, 4.0]}, {"index": 1, "embedding": [0.0, 2.0]}]}
+
+    vecs = await OpenAICompatEmbedder(StubClient(), "m", 2, 64).embed(["a", "b"], "document")  # type: ignore[arg-type]
+    assert [[round(x, 5) for x in v] for v in vecs] == [[0.6, 0.8], [0.0, 1.0]]

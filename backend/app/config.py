@@ -15,7 +15,7 @@ class Settings(BaseSettings):
     llm_provider: str = Field("openai_compat", alias="LLM_PROVIDER")
     llm_base_url: str = Field("https://generativelanguage.googleapis.com/v1beta/openai", alias="LLM_BASE_URL")
     llm_api_key: str = Field("", alias="LLM_API_KEY")
-    llm_model: str = Field("gemini-2.5-flash", alias="LLM_MODEL")
+    llm_model: str = Field("gemini-3.5-flash-lite", alias="LLM_MODEL")
     llm_temperature: float = Field(0.1, alias="LLM_TEMPERATURE")
     llm_max_output_tokens: int = Field(1024, alias="LLM_MAX_OUTPUT_TOKENS")
     llm_timeout_s: float = Field(60.0, alias="LLM_TIMEOUT_S")

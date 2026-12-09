@@ -148,7 +148,9 @@ class OpenAICompatEmbedder:
             data = await self._client.post_json(
                 "embeddings", {"model": self.model, "input": batch, "dimensions": self.dim}
             )
-            rows = sorted(data["data"], key=lambda r: r["index"])
+            # Some servers (Gemini) omit fields whose value is the default, so the first
+            # item may have no "index". Fall back to position in the list.
+            rows = [r for _, r in sorted(enumerate(data["data"]), key=lambda p: p[1].get("index", p[0]))]
             if len(rows) != len(batch):
                 raise LLMError(f"expected {len(batch)} embeddings, got {len(rows)}")
             out.extend(_fit_dimension(r["embedding"], self.dim) for r in rows)
