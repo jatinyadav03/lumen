@@ -176,3 +176,18 @@ def make_pdf(pages: list[str]) -> bytes:
     out += b"".join(f"{o:010d} 00000 n \n".encode() for o in offsets)
     out += f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF".encode()
     return bytes(out)
+
+
+async def test_session_for_deleted_user_is_rejected(app):
+    """A valid token for a user who no longer exists (deleted, or the database was
+    replaced) must get a clean 401, not a 500 from a foreign-key error on upload."""
+    c = await new_user(app)
+    me = (await c.get("/api/auth/me")).json()["user"]
+    async with app.state.ctx.pool.connection() as conn:
+        await conn.execute("DELETE FROM users WHERE id = %s", (me["id"],))
+    assert (await c.get("/api/auth/me")).status_code == 401
+    r = await c.post("/api/documents", files={"file": ("a.md", b"# A\n\nhello", "text/markdown")})
+    assert r.status_code == 401, r.text
+    assert r.json()["detail"] == "Session expired, please sign in again"
+    r = await c.post("/api/ask", json={"question": "hello?"})
+    assert r.status_code == 401

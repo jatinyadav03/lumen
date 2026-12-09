@@ -59,17 +59,27 @@ class CurrentUser:
         self.email = email
 
 
-def current_user(request: Request) -> CurrentUser:
-    # The app's own settings (not a global), so tests and multiple apps can't disagree.
-    settings: Settings = request.app.state.ctx.settings
+async def current_user(request: Request) -> CurrentUser:
+    # The app's own context (not a global), so tests and multiple apps can't disagree.
+    ctx = request.app.state.ctx
+    settings: Settings = ctx.settings
     token = request.cookies.get(COOKIE)
     if not token:
         raise HTTPException(401, "Not signed in")
     try:
         claims = jwt.decode(token, settings.jwt_secret, algorithms=["HS256"])
-        return CurrentUser(uuid.UUID(claims["sub"]), claims["name"], claims["email"])
+        user_id = uuid.UUID(claims["sub"])
     except (jwt.PyJWTError, KeyError, ValueError) as err:
         raise HTTPException(401, "Session expired, please sign in again") from err
+    # A valid signature only proves we issued the token, not that the user still exists
+    # (deleted account, or the database was replaced). One indexed primary-key lookup
+    # per request; it also means name/email changes show up without a new token.
+    async with ctx.pool.connection() as conn:
+        cur = await conn.execute("SELECT id, name, email FROM users WHERE id = %s", (user_id,))
+        row = await cur.fetchone()
+    if row is None:
+        raise HTTPException(401, "Session expired, please sign in again")
+    return CurrentUser(row["id"], row["name"], row["email"])
 
 
 UserDep = Annotated[CurrentUser, Depends(current_user)]

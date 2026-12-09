@@ -11,6 +11,14 @@ function errorMessage(data: unknown, status: number): string {
   return `Request failed (${status})`;
 }
 
+/** Fired when the server says the session is no longer valid; the auth provider signs out. */
+export const SESSION_EXPIRED = 'lumen:session-expired';
+
+function checkSession(res: Response, path: string) {
+  // A 401 from the sign-in endpoints means wrong credentials, not an expired session.
+  if (res.status === 401 && !path.startsWith('/auth/')) window.dispatchEvent(new Event(SESSION_EXPIRED));
+}
+
 export async function api<T>(path: string, init: { method?: string; body?: unknown; form?: FormData } = {}): Promise<T> {
   const res = await fetch(`/api${path}`, {
     method: init.method ?? (init.body || init.form ? 'POST' : 'GET'),
@@ -18,6 +26,7 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
     headers: init.body !== undefined ? { 'content-type': 'application/json' } : undefined,
     body: init.form ?? (init.body !== undefined ? JSON.stringify(init.body) : undefined),
   });
+  checkSession(res, path);
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new ApiError(res.status, errorMessage(data, res.status));
@@ -87,6 +96,7 @@ export async function askQuestion(question: string, documentIds: string[] | null
     body: JSON.stringify({ question, document_ids: documentIds }),
     signal,
   });
+  checkSession(res, '/ask');
   if (!res.ok || !res.body) {
     const data = await res.json().catch(() => ({}));
     h.onError(errorMessage(data, res.status));

@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { api, type User } from './api';
+import { api, type User, SESSION_EXPIRED } from './api';
 
 interface AuthState {
   user: User | null;
@@ -16,6 +16,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   useEffect(() => {
     api<{ user: User }>('/auth/me').then((r) => setUser(r.user), () => setUser(null)).finally(() => setLoading(false));
+    const expired = () => setUser(null);
+    window.addEventListener(SESSION_EXPIRED, expired);
+    return () => window.removeEventListener(SESSION_EXPIRED, expired);
   }, []);
   const value: AuthState = {
     user,
