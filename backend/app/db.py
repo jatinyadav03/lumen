@@ -16,7 +16,16 @@ async def _configure(conn: AsyncConnection) -> None:
 
 
 def create_pool(url: str, max_size: int = 10) -> AsyncConnectionPool:
-    return AsyncConnectionPool(url, min_size=1, max_size=max_size, open=False, configure=_configure)
+    # Autocommit: a single query costs one network round trip instead of three
+    # (BEGIN, query, COMMIT). Code that needs atomicity opens `conn.transaction()`.
+    return AsyncConnectionPool(
+        url,
+        min_size=1,
+        max_size=max_size,
+        open=False,
+        configure=_configure,
+        kwargs={"autocommit": True},
+    )
 
 
 async def migrate(url: str, embedding_dim: int) -> list[str]:

@@ -223,7 +223,33 @@ source) let the full pipeline run in tests and CI with no network and no key.
 
 ---
 
-## 8. What I'd do next
+## 8. Network round trips (a production finding)
+
+Locally a question's search took ~0.1 s. Deployed, it took ~4.6 s: every step was slow.
+The per-step timings showed each database query costing ~0.2 s, meaning the web server
+and the database were far apart, so **the number of round trips** dominated, not query
+speed. To reproduce it locally I put a small TCP proxy in front of Postgres that delays
+traffic by 100 ms each way, then cut round trips:
+
+| Change | Why it helps |
+|---|---|
+| Autocommit connections | A lone query was `BEGIN`, query, `COMMIT`: 3 trips for 1. Code needing atomicity uses an explicit transaction. |
+| Cache lookup and quota check run concurrently | Independent reads; the quota is still only enforced on a cache miss. |
+| Keyword search runs in parallel with embedding + vector search | The two searches don't depend on each other. |
+| Vector search sent as one pipelined batch | `BEGIN`, two `SET LOCAL`s, the query and `COMMIT` go together: 2 trips instead of 6. |
+| New query embedding is saved while the search runs | The search doesn't need to wait for the cache write. |
+
+Result at 200 ms per round trip: search **4.07 s → 1.14 s** (about 20 trips → 6), with
+identical answers and all tests passing. The real fix is also to put the server and
+database in the same region (~1 ms per trip), but fewer round trips helps everywhere.
+
+`SET LOCAL` (not `SET`) matters: it ends with the transaction, so the settings can't leak
+to the next request that reuses the pooled connection, and it works behind a transaction-
+mode connection pooler like PgBouncer.
+
+---
+
+## 9. What I'd do next
 
 - **Reranking:** run a cross-encoder or a cheap LLM pass over the top ~20 fused results
   before taking the top 6. Usually the biggest single quality gain after hybrid search.
@@ -237,7 +263,7 @@ source) let the full pipeline run in tests and CI with no network and no key.
 
 ---
 
-## 9. Interview questions
+## 10. Interview questions
 
 **Q: Walk me through what happens when a user asks a question.**
 Check the answer cache (free), then the daily quota. Embed the question (cached), run
@@ -296,6 +322,13 @@ millions of vectors or when you need features Postgres lacks.
 Answer cache keyed on the document-set version, query-embedding cache, refuse without a
 model call when nothing is retrieved, 768-dim embeddings, duplicate-upload detection,
 per-user and global quotas, and per-question cost logging so you can see where money goes.
+
+**Q: Tell me about a performance problem you found.**
+After deploying, search went from 0.1 s locally to 4.6 s. Per-step timings showed every
+query costing ~0.2 s: the app and database were in different regions, so round trips
+dominated. I reproduced it with a latency-injecting proxy, then cut the trips per question
+from about 20 to 6 (autocommit, running independent queries concurrently, pipelining the
+vector search), taking search from 4.07 s to 1.14 s at the same latency.
 
 **Q: How would you scale this?**
 The API is stateless, so add instances. Move ingestion to a queue with workers. Postgres:

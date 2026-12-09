@@ -45,14 +45,7 @@ def source_payload(n: int, s: Retrieved) -> dict[str, Any]:
     }
 
 
-async def check_quota(ctx: AppContext, user_id: uuid.UUID) -> int:
-    """Questions left today for this user. Cache hits are free and don't count.
-
-    Check-then-act: two simultaneous requests can both pass at the limit. Overshooting
-    by a request or two is acceptable for a demo budget guard; a strict limit would use
-    an atomic counter (e.g. UPDATE ... RETURNING on a per-user row).
-    """
-    s = ctx.settings
+async def quota_usage(ctx: AppContext, user_id: uuid.UUID) -> dict[str, int]:
     async with ctx.pool.connection() as conn:
         cur = await conn.execute(
             """SELECT count(*) FILTER (WHERE user_id = %s) AS mine, count(*) AS everyone
@@ -62,6 +55,17 @@ async def check_quota(ctx: AppContext, user_id: uuid.UUID) -> int:
         )
         row = await cur.fetchone()
     assert row is not None
+    return row
+
+
+def enforce_quota(ctx: AppContext, row: dict[str, int]) -> int:
+    """Raise if over the daily limit; return questions left today. Cache hits are free and don't count.
+
+    Check-then-act: two simultaneous requests can both pass at the limit. Overshooting
+    by a request or two is acceptable for a demo budget guard; a strict limit would use
+    an atomic counter (e.g. UPDATE ... RETURNING on a per-user row).
+    """
+    s = ctx.settings
     if row["everyone"] >= s.daily_questions_global:
         raise QuotaExceeded("The demo's daily question limit has been reached. Try again tomorrow.")
     if row["mine"] >= s.daily_questions_per_user:
@@ -115,13 +119,19 @@ async def answer_stream(
 
     try:
         key = await cache_key(ctx, user_id, question, document_ids)
-        async with ctx.pool.connection() as conn:
-            cur = await conn.execute(
-                """SELECT answer, sources FROM answer_cache
-                    WHERE key = %s AND created_at > now() - make_interval(hours => %s)""",
-                (key, s.answer_cache_ttl_hours),
-            )
-            cached = await cur.fetchone()
+
+        async def lookup() -> dict | None:
+            async with ctx.pool.connection() as conn:
+                cur = await conn.execute(
+                    """SELECT answer, sources FROM answer_cache
+                        WHERE key = %s AND created_at > now() - make_interval(hours => %s)""",
+                    (key, s.answer_cache_ttl_hours),
+                )
+                return await cur.fetchone()
+
+        # Fetch the quota counts at the same time as the cache lookup (saves a round trip);
+        # they are only enforced on a cache miss, so cached answers stay free.
+        cached, usage = await asyncio.gather(lookup(), quota_usage(ctx, user_id))
         if cached:
             log.update(cache_hit=True, answer=cached["answer"], num_sources=len(cached["sources"]))
             cleaned, cited, _ = parse_citations(cached["answer"], len(cached["sources"]))
@@ -145,7 +155,7 @@ async def answer_stream(
             }
             return
 
-        remaining = await check_quota(ctx, user_id)
+        remaining = enforce_quota(ctx, usage)
 
         result = await retrieve(
             ctx.pool, ctx.embedder, s, user_id=user_id, question=question, document_ids=document_ids
